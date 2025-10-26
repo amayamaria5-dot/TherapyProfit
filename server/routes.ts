@@ -3,6 +3,13 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertSessionSchema } from "@shared/schema";
 import { z } from "zod";
+import { generateCounsellorResponse } from "./openai";
+import Stripe from "stripe";
+
+// Initialize Stripe - using javascript_stripe blueprint
+const stripe = process.env.STRIPE_SECRET_KEY 
+  ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2023-10-16" })
+  : null;
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
@@ -76,6 +83,93 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(session);
     } catch (error) {
       res.status(500).json({ error: "Failed to update session" });
+    }
+  });
+
+  // AI Chat - send message and get response
+  app.post("/api/chat", async (req, res) => {
+    try {
+      const { sessionId, message } = req.body;
+      
+      if (!message || typeof message !== 'string') {
+        return res.status(400).json({ error: "Message is required" });
+      }
+
+      // Get existing session or create a new one
+      let session = sessionId ? await storage.getSession(sessionId) : null;
+      
+      if (!session) {
+        session = await storage.createSession({
+          type: 'ai',
+          price: 29,
+          messages: [],
+        });
+      }
+
+      // Get messages from session
+      const messages = Array.isArray(session.messages) ? session.messages : [];
+      
+      // Add user message
+      const userMessage = { role: 'user' as const, content: message };
+      messages.push(userMessage);
+
+      // Get AI response using OpenAI integration
+      let aiResponse: string;
+      try {
+        aiResponse = await generateCounsellorResponse(messages);
+      } catch (error: any) {
+        return res.status(503).json({ 
+          error: error.message || "AI service temporarily unavailable" 
+        });
+      }
+
+      // Add AI response
+      const assistantMessage = { role: 'assistant' as const, content: aiResponse };
+      messages.push(assistantMessage);
+
+      // Update session with new messages
+      await storage.updateSession(session.id, { messages });
+
+      res.json({
+        sessionId: session.id,
+        message: aiResponse,
+      });
+    } catch (error: any) {
+      console.error("Chat error:", error);
+      res.status(500).json({ error: "Failed to process chat message" });
+    }
+  });
+
+  // Stripe payment intent for one-time session payments
+  app.post("/api/create-payment-intent", async (req, res) => {
+    try {
+      if (!stripe) {
+        return res.status(503).json({ 
+          error: "Payment processing not configured. Please add Stripe keys." 
+        });
+      }
+
+      const { amount, sessionType, counsellorId } = req.body;
+      
+      if (!amount || typeof amount !== 'number') {
+        return res.status(400).json({ error: "Valid amount is required" });
+      }
+
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: Math.round(amount * 100), // Convert to cents
+        currency: "usd",
+        metadata: {
+          sessionType: sessionType || 'ai',
+          counsellorId: counsellorId || '',
+        },
+      });
+
+      res.json({ clientSecret: paymentIntent.client_secret });
+    } catch (error: any) {
+      console.error("Payment intent error:", error);
+      res.status(500).json({ 
+        error: "Error creating payment intent: " + (error.message || "Unknown error")
+      });
     }
   });
 
