@@ -2,7 +2,11 @@ import OpenAI from "openai";
 
 // the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
 // Note: gpt-5 doesn't support temperature parameter
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+// Initialize OpenAI client only if API key is available
+const openai = process.env.OPENAI_API_KEY 
+  ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+  : null;
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -10,6 +14,10 @@ interface ChatMessage {
 }
 
 export async function generateCounsellorResponse(messages: ChatMessage[]): Promise<string> {
+  if (!openai) {
+    throw new Error("OpenAI API key is not configured. Please add your OPENAI_API_KEY to use the AI counsellor feature.");
+  }
+
   try {
     const response = await openai.chat.completions.create({
       model: "gpt-5",
@@ -37,7 +45,7 @@ Remember to maintain professional boundaries and suggest professional help for s
     console.error("OpenAI API error:", error);
     
     if (error?.error?.code === 'invalid_api_key') {
-      throw new Error("OpenAI API key is not configured. Please add your API key.");
+      throw new Error("OpenAI API key is invalid. Please check your API key configuration.");
     }
     
     throw new Error("I'm having trouble connecting right now. Please try again in a moment.");
@@ -48,6 +56,10 @@ export async function streamCounsellorResponse(
   messages: ChatMessage[],
   onChunk: (chunk: string) => void
 ): Promise<void> {
+  if (!openai) {
+    throw new Error("OpenAI API key is not configured. Please add your OPENAI_API_KEY to use the AI counsellor feature.");
+  }
+
   try {
     const stream = await openai.chat.completions.create({
       model: "gpt-5",
@@ -81,7 +93,7 @@ Remember to maintain professional boundaries and suggest professional help for s
     console.error("OpenAI streaming error:", error);
     
     if (error?.error?.code === 'invalid_api_key') {
-      throw new Error("OpenAI API key is not configured. Please add your API key.");
+      throw new Error("OpenAI API key is invalid. Please check your API key configuration.");
     }
     
     throw new Error("I'm having trouble connecting right now. Please try again in a moment.");

@@ -1,59 +1,93 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Send, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 interface Message {
-  id: string;
   role: "user" | "assistant";
   content: string;
-  timestamp: Date;
 }
 
 interface ChatInterfaceProps {
   sessionType: "ai" | "human";
   sessionCost: number;
+  sessionId?: string;
 }
 
-export default function ChatInterface({ sessionType, sessionCost }: ChatInterfaceProps) {
+export default function ChatInterface({ sessionType, sessionCost, sessionId: initialSessionId }: ChatInterfaceProps) {
   const [messages, setMessages] = useState<Message[]>([
     {
-      id: "1",
       role: "assistant",
       content: "Hello! I'm here to support you. What's on your mind today?",
-      timestamp: new Date(),
     },
   ]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const [sessionId, setSessionId] = useState<string | undefined>(initialSessionId);
+  const { toast } = useToast();
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const sendMessage = () => {
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const sendMessage = async () => {
     if (!input.trim()) return;
 
     const userMessage: Message = {
-      id: Date.now().toString(),
       role: "user",
       content: input,
-      timestamp: new Date(),
     };
 
     setMessages((prev) => [...prev, userMessage]);
     setInput("");
     setIsTyping(true);
 
-    setTimeout(() => {
-      const aiResponse: Message = {
-        id: (Date.now() + 1).toString(),
+    try {
+      const response = await apiRequest("POST", "/api/chat", {
+        sessionId,
+        message: input,
+      });
+
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to get response");
+      }
+
+      // Update session ID if this is a new session
+      if (data.sessionId && !sessionId) {
+        setSessionId(data.sessionId);
+      }
+
+      const aiMessage: Message = {
         role: "assistant",
-        content: "I understand you're going through something difficult. Can you tell me more about what you're experiencing?",
-        timestamp: new Date(),
+        content: data.message,
       };
-      setMessages((prev) => [...prev, aiResponse]);
+
+      setMessages((prev) => [...prev, aiMessage]);
+    } catch (error: any) {
+      console.error("Chat error:", error);
+      toast({
+        title: "Connection Error",
+        description: error.message || "Failed to send message. Please try again.",
+        variant: "destructive",
+      });
+      
+      // Still add a fallback message
+      const errorMessage: Message = {
+        role: "assistant",
+        content: "I apologize, but I'm having trouble connecting right now. Please try again in a moment.",
+      };
+      setMessages((prev) => [...prev, errorMessage]);
+    } finally {
       setIsTyping(false);
-    }, 1500);
+    }
   };
 
   return (
@@ -74,9 +108,9 @@ export default function ChatInterface({ sessionType, sessionCost }: ChatInterfac
       </div>
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
-        {messages.map((message) => (
+        {messages.map((message, index) => (
           <div
-            key={message.id}
+            key={index}
             className={`flex gap-3 ${message.role === "user" ? "justify-end" : "justify-start"}`}
           >
             {message.role === "assistant" && (
@@ -91,7 +125,7 @@ export default function ChatInterface({ sessionType, sessionCost }: ChatInterfac
                   : "bg-card"
               }`}
             >
-              <p className="text-sm leading-relaxed">{message.content}</p>
+              <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>
             </Card>
             {message.role === "user" && (
               <Avatar className="h-8 w-8">
@@ -114,6 +148,7 @@ export default function ChatInterface({ sessionType, sessionCost }: ChatInterfac
             </Card>
           </div>
         )}
+        <div ref={messagesEndRef} />
       </div>
 
       <div className="border-t p-4">
@@ -121,12 +156,18 @@ export default function ChatInterface({ sessionType, sessionCost }: ChatInterfac
           <Input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+            onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && sendMessage()}
             placeholder="Type your message..."
             className="flex-1"
             data-testid="input-chat-message"
+            disabled={isTyping}
           />
-          <Button onClick={sendMessage} size="icon" data-testid="button-send-message">
+          <Button 
+            onClick={sendMessage} 
+            size="icon" 
+            data-testid="button-send-message"
+            disabled={isTyping || !input.trim()}
+          >
             <Send className="h-4 w-4" />
           </Button>
         </div>

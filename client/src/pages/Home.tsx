@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import Hero from "@/components/Hero";
 import SessionTypeCard from "@/components/SessionTypeCard";
@@ -7,76 +7,37 @@ import HowItWorks from "@/components/HowItWorks";
 import Testimonials from "@/components/Testimonials";
 import ThemeToggle from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
-import { Sparkles, Heart, ArrowRight } from "lucide-react";
+import { Sparkles, Heart, ArrowRight, Calendar } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-
-import counsellor1 from "@assets/stock_images/professional_female__a77a755c.jpg";
-import counsellor2 from "@assets/stock_images/professional_male_th_9827e326.jpg";
-import counsellor3 from "@assets/stock_images/professional_female__4a5cae36.jpg";
-import counsellor4 from "@assets/stock_images/professional_male_th_c235a3db.jpg";
-import counsellor5 from "@assets/stock_images/professional_female__ac394188.jpg";
+import { apiRequest } from "@/lib/queryClient";
+import type { Counsellor } from "@shared/schema";
 
 export default function Home() {
   const [, setLocation] = useLocation();
   const [sessionTypeShown, setSessionTypeShown] = useState(false);
+  const [counsellors, setCounsellors] = useState<Counsellor[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchCounsellors();
+  }, []);
+
+  const fetchCounsellors = async () => {
+    try {
+      const response = await apiRequest("GET", "/api/counsellors");
+      const data = await response.json();
+      setCounsellors(data);
+    } catch (error) {
+      console.error("Failed to fetch counsellors:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleGetStarted = () => {
     setSessionTypeShown(true);
     document.getElementById('session-types')?.scrollIntoView({ behavior: 'smooth' });
   };
-
-  const counsellors = [
-    {
-      name: "Dr. Sarah Mitchell",
-      title: "Licensed Clinical Psychologist",
-      image: counsellor1,
-      specialties: ["Anxiety", "Depression", "Relationships"],
-      rating: 4.9,
-      reviewCount: 127,
-      bio: "Specialized in cognitive behavioral therapy with 10+ years helping clients overcome anxiety.",
-      available: true,
-    },
-    {
-      name: "Dr. James Carter",
-      title: "Licensed Marriage & Family Therapist",
-      image: counsellor2,
-      specialties: ["Couples", "Family", "Communication"],
-      rating: 4.8,
-      reviewCount: 93,
-      bio: "Expert in relationships and family dynamics, helping couples build stronger connections.",
-      available: true,
-    },
-    {
-      name: "Dr. Emily Rodriguez",
-      title: "Licensed Clinical Social Worker",
-      image: counsellor3,
-      specialties: ["Trauma", "PTSD", "Grief"],
-      rating: 5.0,
-      reviewCount: 156,
-      bio: "Compassionate support for those healing from trauma with evidence-based approaches.",
-      available: false,
-    },
-    {
-      name: "Dr. Michael Chen",
-      title: "Licensed Professional Counsellor",
-      image: counsellor4,
-      specialties: ["Career", "Stress", "Life Transitions"],
-      rating: 4.7,
-      reviewCount: 84,
-      bio: "Helping professionals navigate career challenges and major life changes with confidence.",
-      available: true,
-    },
-    {
-      name: "Dr. Lisa Anderson",
-      title: "Licensed Clinical Psychologist",
-      image: counsellor5,
-      specialties: ["Depression", "Self-Esteem", "Anxiety"],
-      rating: 4.9,
-      reviewCount: 112,
-      bio: "Warm, supportive therapy focused on building resilience and self-compassion.",
-      available: true,
-    },
-  ];
 
   return (
     <div className="min-h-screen">
@@ -91,10 +52,11 @@ export default function Home() {
           <div className="flex items-center gap-4">
             <Button 
               variant="ghost" 
-              onClick={() => console.log('Sign in clicked')}
-              data-testid="button-sign-in"
+              onClick={() => setLocation('/session-history')}
+              data-testid="button-session-history"
             >
-              Sign In
+              <Calendar className="mr-2 h-4 w-4" />
+              My Sessions
             </Button>
             <ThemeToggle />
           </div>
@@ -127,7 +89,7 @@ export default function Home() {
                 "Available anytime, anywhere"
               ]}
               variant="ai"
-              onSelect={() => setLocation('/ai-session')}
+              onSelect={() => setLocation('/ai-purchase')}
             />
             <SessionTypeCard
               title="Human Counsellor"
@@ -160,27 +122,28 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {counsellors.slice(0, 6).map((counsellor, index) => (
-              <CounsellorCard
-                key={index}
-                {...counsellor}
-                onBook={() => setLocation('/booking')}
-              />
-            ))}
-          </div>
-
-          <div className="text-center mt-12">
-            <Button 
-              variant="outline" 
-              size="lg"
-              onClick={() => console.log('View all clicked')}
-              data-testid="button-view-all-counsellors"
-            >
-              View All Counsellors
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
-          </div>
+          {loading ? (
+            <div className="flex items-center justify-center py-12">
+              <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full"></div>
+            </div>
+          ) : (
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {counsellors.map((counsellor) => (
+                <CounsellorCard
+                  key={counsellor.id}
+                  name={counsellor.name}
+                  title={counsellor.title}
+                  image={counsellor.image}
+                  specialties={counsellor.specialties}
+                  rating={counsellor.rating / 10}
+                  reviewCount={counsellor.reviewCount}
+                  bio={counsellor.bio}
+                  available={counsellor.available === 1}
+                  onBook={() => setLocation(`/booking/${counsellor.id}`)}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
